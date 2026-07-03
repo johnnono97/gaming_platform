@@ -1,0 +1,248 @@
+package httpapi
+
+import (
+	"time"
+
+	db "gaming_platform/internal/db/gen"
+	"gaming_platform/internal/dbutil"
+)
+
+type registerRequest struct {
+	Username string `json:"username"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type loginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type authResponse struct {
+	Token string       `json:"token"`
+	User  userResponse `json:"user"`
+}
+
+type userResponse struct {
+	UserID         int64     `json:"user_id"`
+	Username       string    `json:"username"`
+	Email          string    `json:"email"`
+	CurrentElo     int       `json:"current_elo"`
+	TotalWins      int       `json:"total_wins"`
+	TotalLosses    int       `json:"total_losses"`
+	NumGames       int       `json:"num_games"`
+	AccountBalance float64   `json:"account_balance"`
+	AccountStatus  string    `json:"account_status"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+func toUserResponse(u db.User) userResponse {
+	return userResponse{
+		UserID:         u.UserID,
+		Username:       u.Username,
+		Email:          u.Email,
+		CurrentElo:     dbutil.PGInt4ToInt(u.CurrentElo),
+		TotalWins:      dbutil.PGInt4ToInt(u.TotalWins),
+		TotalLosses:    dbutil.PGInt4ToInt(u.TotalLosses),
+		NumGames:       dbutil.PGInt4ToInt(u.NumGames),
+		AccountBalance: dbutil.NumericToFloat64(u.AccountBalance),
+		AccountStatus:  dbutil.PGTextToString(u.AccountStatus),
+		CreatedAt:      u.CreatedAt.Time,
+	}
+}
+
+type joinQueueRequest struct {
+	GameType string `json:"game_type"`
+	EntryFee float64 `json:"entry_fee"`
+	MinElo   *int    `json:"min_elo"`
+	MaxElo   *int    `json:"max_elo"`
+}
+
+type queueResponse struct {
+	QueueID  int64   `json:"queue_id"`
+	GameType string  `json:"game_type"`
+	EntryFee float64 `json:"entry_fee"`
+	Status   string  `json:"status"`
+}
+
+func toQueueResponse(q db.MatchmakingQueue) queueResponse {
+	return queueResponse{
+		QueueID:  q.QueueID,
+		GameType: q.GameType,
+		EntryFee: dbutil.NumericToFloat64(q.EntryFee),
+		Status:   dbutil.PGTextToString(q.Status),
+	}
+}
+
+type tournamentPlayerResponse struct {
+	UserID      int64  `json:"user_id"`
+	SeedNumber  int    `json:"seed_number"`
+	FinalResult string `json:"final_result,omitempty"`
+}
+
+func toTournamentPlayerResponse(p db.TournamentPlayer) tournamentPlayerResponse {
+	return tournamentPlayerResponse{
+		UserID:      p.UserID,
+		SeedNumber:  dbutil.PGInt4ToInt(p.SeedNumber),
+		FinalResult: dbutil.PGTextToString(p.FinalResult),
+	}
+}
+
+type matchResponse struct {
+	MatchID           int64  `json:"match_id"`
+	TournamentID      int64  `json:"tournament_id"`
+	Round             string `json:"round"`
+	MatchNumber       int    `json:"match_number"`
+	Player1ID         int64  `json:"player_1_id"`
+	Player2ID         int64  `json:"player_2_id"`
+	CurrentTurnUserID *int64 `json:"current_turn_user_id,omitempty"`
+	WinnerUserID      *int64 `json:"winner_user_id,omitempty"`
+	Status            string `json:"status"`
+}
+
+func toMatchResponse(m db.Match) matchResponse {
+	resp := matchResponse{
+		MatchID:      m.MatchID,
+		TournamentID: m.TournamentID,
+		Round:        m.Round,
+		MatchNumber:  dbutil.PGInt4ToInt(m.MatchNumber),
+		Player1ID:    m.Player1ID,
+		Player2ID:    m.Player2ID,
+		Status:       dbutil.PGTextToString(m.Status),
+	}
+	if m.CurrentTurnUserID.Valid {
+		v := m.CurrentTurnUserID.Int64
+		resp.CurrentTurnUserID = &v
+	}
+	if m.WinnerUserID.Valid {
+		v := m.WinnerUserID.Int64
+		resp.WinnerUserID = &v
+	}
+	return resp
+}
+
+type tournamentResponse struct {
+	TournamentID int64                      `json:"tournament_id"`
+	GameType     string                     `json:"game_type"`
+	Status       string                     `json:"status"`
+	EntryFee     float64                    `json:"entry_fee"`
+	TotalPool    float64                    `json:"total_pool"`
+	PlatformFee  float64                    `json:"platform_fee"`
+	GrandPrize   float64                    `json:"grand_prize"`
+	WinnerUserID *int64                     `json:"winner_user_id,omitempty"`
+	Players      []tournamentPlayerResponse `json:"players"`
+	Matches      []matchResponse            `json:"matches"`
+}
+
+func toTournamentResponse(t db.Tournament, players []db.TournamentPlayer, matches []db.Match) tournamentResponse {
+	resp := tournamentResponse{
+		TournamentID: t.TournamentID,
+		GameType:     t.GameType,
+		Status:       t.Status,
+		EntryFee:     dbutil.NumericToFloat64(t.EntryFee),
+		TotalPool:    dbutil.NumericToFloat64(t.TotalPool),
+		PlatformFee:  dbutil.NumericToFloat64(t.PlatformFee),
+		GrandPrize:   dbutil.NumericToFloat64(t.GrandPrize),
+	}
+	if t.WinnerUserID.Valid {
+		v := t.WinnerUserID.Int64
+		resp.WinnerUserID = &v
+	}
+	for _, p := range players {
+		resp.Players = append(resp.Players, toTournamentPlayerResponse(p))
+	}
+	for _, m := range matches {
+		resp.Matches = append(resp.Matches, toMatchResponse(m))
+	}
+	return resp
+}
+
+type createFraudReportRequest struct {
+	ReportedUserID int64  `json:"reported_user_id"`
+	TournamentID   *int64 `json:"tournament_id"`
+	MatchID        *int64 `json:"match_id"`
+	Reason         string `json:"reason"`
+}
+
+type updateFraudReportStatusRequest struct {
+	Status string `json:"status"`
+}
+
+type fraudReportResponse struct {
+	FraudReportID  int64  `json:"fraud_report_id"`
+	ReporterUserID int64  `json:"reporter_user_id"`
+	ReportedUserID int64  `json:"reported_user_id"`
+	TournamentID   *int64 `json:"tournament_id,omitempty"`
+	MatchID        *int64 `json:"match_id,omitempty"`
+	Reason         string `json:"reason"`
+	Status         string `json:"status"`
+}
+
+func toFraudReportResponse(f db.FraudReport) fraudReportResponse {
+	resp := fraudReportResponse{
+		FraudReportID:  f.FraudReportID,
+		ReporterUserID: f.ReporterUserID,
+		ReportedUserID: f.ReportedUserID,
+		Reason:         dbutil.PGTextToString(f.Reason),
+		Status:         dbutil.PGTextToString(f.Status),
+	}
+	if f.TournamentID.Valid {
+		v := f.TournamentID.Int64
+		resp.TournamentID = &v
+	}
+	if f.MatchID.Valid {
+		v := f.MatchID.Int64
+		resp.MatchID = &v
+	}
+	return resp
+}
+
+type createPostRequest struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+type updatePostStatusRequest struct {
+	Status string `json:"status"`
+}
+
+type postResponse struct {
+	PostID    int64     `json:"post_id"`
+	UserID    int64     `json:"user_id"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func toPostResponse(p db.Post) postResponse {
+	return postResponse{
+		PostID:    p.PostID,
+		UserID:    p.UserID,
+		Title:     dbutil.PGTextToString(p.Title),
+		Body:      dbutil.PGTextToString(p.Body),
+		Status:    dbutil.PGTextToString(p.Status),
+		CreatedAt: p.CreatedAt.Time,
+	}
+}
+
+type followResponse struct {
+	FollowingUserID int64     `json:"following_user_id"`
+	FollowedUserID  int64     `json:"followed_user_id"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
+func toFollowResponse(f db.Follow) followResponse {
+	return followResponse{
+		FollowingUserID: f.FollowingUserID,
+		FollowedUserID:  f.FollowedUserID,
+		CreatedAt:       f.CreatedAt.Time,
+	}
+}
+
+type inboundWSMessage struct {
+	Type      string `json:"type"`
+	From      string `json:"from,omitempty"`
+	To        string `json:"to,omitempty"`
+	Promotion string `json:"promotion,omitempty"`
+}

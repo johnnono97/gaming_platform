@@ -1,0 +1,28 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/bin/
+/dist/
+
+# Test artifacts
+*.test
+*.out
+
+# Env / secrets
+.env
+.env.*
+
+# Go build cache / vendor (not vendoring)
+/vendor/
+
+# Logs
+*.log
+
+# OS/editor cruft
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
