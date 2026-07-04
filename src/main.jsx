@@ -183,7 +183,15 @@ function Dashboard({ user, token, onUser, onMessage }) {
       <div className="card">
         <h2><Users/> Matchmaking</h2>
         <p>Join a $1 chess queue. The backend creates tournaments once 4 compatible players are waiting.</p>
-        {queue ? <pre>{JSON.stringify(queue, null, 2)}</pre> : <p className="muted">Not currently queued.</p>}
+        {queue ? (
+            <div className="post">
+              <b>Searching for players...</b>
+              <span>Game: {queue.game_type} · Entry fee: ${queue.entry_fee}</span>
+              <p>Status: {queue.status}</p>
+            </div>
+          ) : (
+            <p className="muted">Not currently queued.</p>
+          )}
         <div className="row">
           <button onClick={joinQueue}>Join Queue</button>
           <button className="danger" onClick={cancelQueue} disabled={!queue}>Cancel Queue</button>
