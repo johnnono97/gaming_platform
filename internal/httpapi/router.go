@@ -50,6 +50,7 @@ func (s *Server) Router() http.Handler {
 
 		r.Get("/tournaments/{tournamentID}", s.handleGetTournament)
 
+		r.Get("/matches/mine", s.handleGetMyActiveMatch)
 		r.Get("/matches/{matchID}", s.handleGetMatch)
 		r.Post("/matches/{matchID}/resign", s.handleResign)
 		r.Get("/matches/{matchID}/ws", s.handleMatchWS)

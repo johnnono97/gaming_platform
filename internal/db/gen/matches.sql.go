@@ -112,6 +112,33 @@ func (q *Queries) CreateMatch(ctx context.Context, arg CreateMatchParams) (Match
 	return i, err
 }
 
+const getActiveMatchForUser = `-- name: GetActiveMatchForUser :one
+SELECT match_id, tournament_id, round, match_number, player_1_id, player_2_id, current_turn_user_id, winner_user_id, status, started_at, completed_at FROM matches
+WHERE (player_1_id = $1 OR player_2_id = $1)
+  AND status IN ('waiting', 'active')
+ORDER BY match_id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetActiveMatchForUser(ctx context.Context, player1ID int64) (Match, error) {
+	row := q.db.QueryRow(ctx, getActiveMatchForUser, player1ID)
+	var i Match
+	err := row.Scan(
+		&i.MatchID,
+		&i.TournamentID,
+		&i.Round,
+		&i.MatchNumber,
+		&i.Player1ID,
+		&i.Player2ID,
+		&i.CurrentTurnUserID,
+		&i.WinnerUserID,
+		&i.Status,
+		&i.StartedAt,
+		&i.CompletedAt,
+	)
+	return i, err
+}
+
 const getMatch = `-- name: GetMatch :one
 SELECT match_id, tournament_id, round, match_number, player_1_id, player_2_id, current_turn_user_id, winner_user_id, status, started_at, completed_at FROM matches WHERE match_id = $1
 `

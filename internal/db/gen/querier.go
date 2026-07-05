@@ -25,6 +25,7 @@ type Querier interface {
 	CreateTournamentPlayer(ctx context.Context, arg CreateTournamentPlayerParams) (TournamentPlayer, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeleteFollow(ctx context.Context, arg DeleteFollowParams) error
+	GetActiveMatchForUser(ctx context.Context, player1ID int64) (Match, error)
 	GetFraudReport(ctx context.Context, fraudReportID int64) (FraudReport, error)
 	GetMatch(ctx context.Context, matchID int64) (Match, error)
 	GetMatchClockForUser(ctx context.Context, arg GetMatchClockForUserParams) (MatchClock, error)

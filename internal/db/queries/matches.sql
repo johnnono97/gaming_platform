@@ -9,6 +9,13 @@ SELECT * FROM matches WHERE match_id = $1;
 -- name: ListMatchesByTournament :many
 SELECT * FROM matches WHERE tournament_id = $1 ORDER BY match_number;
 
+-- name: GetActiveMatchForUser :one
+SELECT * FROM matches
+WHERE (player_1_id = $1 OR player_2_id = $1)
+  AND status IN ('waiting', 'active')
+ORDER BY match_id DESC
+LIMIT 1;
+
 -- name: ActivateMatch :one
 UPDATE matches
 SET status = 'active', started_at = now(), current_turn_user_id = $2

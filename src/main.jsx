@@ -1,24 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Trophy, User, LogOut, Send, Search, Users, ShieldAlert } from 'lucide-react'
+import { api } from './api.js'
+import MatchRoom from './Chess.jsx'
 import './styles.css'
-
-const API_BASE = '/api'
-
-function api(path, { token, method = 'GET', body } = {}) {
-  const headers = { 'Content-Type': 'application/json' }
-  if (token) headers.Authorization = `Bearer ${token}`
-  return fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  }).then(async res => {
-    const text = await res.text()
-    const data = text ? JSON.parse(text) : null
-    if (!res.ok) throw new Error(data?.error || data?.message || `${res.status} ${res.statusText}`)
-    return data
-  })
-}
 
 function App() {
   const [token, setToken] = useState(localStorage.getItem('gp_token') || '')
@@ -107,8 +92,30 @@ function Dashboard({ user, token, onUser, onMessage }) {
   const [posts, setPosts] = useState([])
   const [lookup, setLookup] = useState({ tournamentID: '', matchID: '', postID: '' })
   const [result, setResult] = useState(null)
+  const [activeMatch, setActiveMatch] = useState(null)
 
   const record = useMemo(() => `${user.total_wins}-${user.total_losses}`, [user])
+
+  // Once we're seated at a match, stop polling until the player exits it -
+  // the live board itself (via websocket) is authoritative from then on.
+  useEffect(() => {
+    if (activeMatch) return
+    let cancelled = false
+    async function poll() {
+      try {
+        const m = await api('/matches/mine', { token })
+        if (!cancelled) {
+          setActiveMatch(m)
+          setQueue(null)
+        }
+      } catch {
+        // no active match yet; keep polling
+      }
+    }
+    poll()
+    const id = setInterval(poll, 2500)
+    return () => { cancelled = true; clearInterval(id) }
+  }, [token, activeMatch])
 
   async function refreshMe() {
     const data = await api('/me', { token })
@@ -190,13 +197,22 @@ function Dashboard({ user, token, onUser, onMessage }) {
               <p>Status: {queue.status}</p>
             </div>
           ) : (
-            <p className="muted">Not currently queued.</p>
+            <p className="muted">{activeMatch ? 'You are in a match below.' : 'Not currently queued.'}</p>
           )}
         <div className="row">
-          <button onClick={joinQueue}>Join Queue</button>
+          <button onClick={joinQueue} disabled={!!activeMatch}>Join Queue</button>
           <button className="danger" onClick={cancelQueue} disabled={!queue}>Cancel Queue</button>
         </div>
       </div>
+
+      {activeMatch && (
+        <MatchRoom
+          matchId={activeMatch.match_id}
+          token={token}
+          userId={user.user_id}
+          onExit={() => setActiveMatch(null)}
+        />
+      )}
 
       <div className="card">
         <h2><Send/> Social Post</h2>
@@ -218,7 +234,7 @@ function Dashboard({ user, token, onUser, onMessage }) {
 
       <div className="card wide">
         <h2><ShieldAlert/> Notes</h2>
-        <p>This is a working starter frontend. Live chess board/WebSocket gameplay can be added next, but the current backend requires real match IDs created through matchmaking first.</p>
+        <p>Join the queue to get matched into a tournament; once paired, your live chess board appears above and connects automatically over WebSocket.</p>
       </div>
     </section>
   )
