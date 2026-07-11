@@ -48,3 +48,9 @@ ALTER TABLE tournaments
             AND winner_coin_prize >= 0
             AND bonus_coins >= 0
         );
+
+ALTER TABLE tournaments
+    DROP COLUMN entry_fee,
+    DROP COLUMN total_pool,
+    DROP COLUMN platform_fee,
+    DROP COLUMN grand_prize;
