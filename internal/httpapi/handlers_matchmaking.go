@@ -1,5 +1,25 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"gaming_platform/internal/auth"
+	db "gaming_platform/internal/db/gen"
+	"gaming_platform/internal/dbutil"
+)
+
 func (s *Server) handleJoinQueue(w http.ResponseWriter, r *http.Request) {
-	userID, _ := auth.UserID(r.Context())
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "not authenticated")
+		return
+	}
 
 	var req joinQueueRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -47,17 +67,17 @@ func (s *Server) handleJoinQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := q.GetWaitingQueueEntryForUser(
-		r.Context(),
-		userID,
-	); err == nil {
+	_, err = q.GetWaitingQueueEntryForUser(r.Context(), userID)
+	if err == nil {
 		writeError(
 			w,
 			http.StatusConflict,
 			"already waiting in a matchmaking queue",
 		)
 		return
-	} else if err != pgx.ErrNoRows {
+	}
+
+	if err != pgx.ErrNoRows {
 		writeError(
 			w,
 			http.StatusInternalServerError,
@@ -80,12 +100,12 @@ func (s *Server) handleJoinQueue(w http.ResponseWriter, r *http.Request) {
 	entry, err := q.CreateQueueEntry(
 		r.Context(),
 		db.CreateQueueEntryParams{
-			UserID:   userID,
-			GameType: req.GameType,
-			GameMode: req.GameMode,
+			UserID:    userID,
+			GameType:  req.GameType,
+			GameMode:  req.GameMode,
 			CoinWager: req.CoinWager,
-			MinElo:   minElo,
-			MaxElo:   maxElo,
+			MinElo:    minElo,
+			MaxElo:    maxElo,
 		},
 	)
 	if err != nil {
@@ -102,4 +122,42 @@ func (s *Server) handleJoinQueue(w http.ResponseWriter, r *http.Request) {
 		http.StatusCreated,
 		toQueueResponse(entry),
 	)
+}
+
+func (s *Server) handleCancelQueue(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "not authenticated")
+		return
+	}
+
+	queueID, err := strconv.ParseInt(
+		chi.URLParam(r, "queueID"),
+		10,
+		64,
+	)
+	if err != nil || queueID <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid queue ID")
+		return
+	}
+
+	q := db.New(s.pool)
+
+	err = q.CancelQueueEntry(
+		r.Context(),
+		db.CancelQueueEntryParams{
+			QueueID: queueID,
+			UserID:  userID,
+		},
+	)
+	if err != nil {
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"failed to cancel queue entry",
+		)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
