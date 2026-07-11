@@ -11,10 +11,71 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimDailyLoginReward = `-- name: ClaimDailyLoginReward :one
+UPDATE users
+SET coin_balance = coin_balance + $1::bigint,
+    last_daily_reward_at = now()
+WHERE user_id = $2
+  AND (last_daily_reward_at IS NULL OR last_daily_reward_at <= now() - INTERVAL '24 hours')
+RETURNING user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge
+`
+
+type ClaimDailyLoginRewardParams struct {
+	RewardAmount int64 `json:"reward_amount"`
+	UserID       int64 `json:"user_id"`
+}
+
+// Grants the daily reward once per rolling 24h window. Matches zero rows
+// (pgx.ErrNoRows) if the caller already claimed within the last 24h.
+func (q *Queries) ClaimDailyLoginReward(ctx context.Context, arg ClaimDailyLoginRewardParams) (User, error) {
+	row := q.db.QueryRow(ctx, claimDailyLoginReward, arg.RewardAmount, arg.UserID)
+	var i User
+	err := row.Scan(
+		&i.UserID,
+		&i.Username,
+		&i.Email,
+		&i.Password,
+		&i.CurrentElo,
+		&i.TotalWins,
+		&i.TotalLosses,
+		&i.NumGames,
+		&i.AccountBalance,
+		&i.AccountStatus,
+		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
+	)
+	return i, err
+}
+
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status)
-VALUES ($1, $2, $3, 1200, 0, 0, 0, 0, 'active')
-RETURNING user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at
+INSERT INTO users (
+    username,
+    email,
+    password,
+    current_elo,
+    total_wins,
+    total_losses,
+    num_games,
+    account_status,
+    coin_balance,
+    selected_avatar
+)
+VALUES (
+    $1,
+    $2,
+    $3,
+    1200,
+    0,
+    0,
+    0,
+    'active',
+    1000,
+    'rook'
+)
+RETURNING user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge
 `
 
 type CreateUserParams struct {
@@ -38,12 +99,16 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.AccountBalance,
 		&i.AccountStatus,
 		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at FROM users WHERE email = $1
+SELECT user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -61,12 +126,16 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.AccountBalance,
 		&i.AccountStatus,
 		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at FROM users WHERE user_id = $1
+SELECT user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge FROM users WHERE user_id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, userID int64) (User, error) {
@@ -84,12 +153,16 @@ func (q *Queries) GetUserByID(ctx context.Context, userID int64) (User, error) {
 		&i.AccountBalance,
 		&i.AccountStatus,
 		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at FROM users WHERE username = $1
+SELECT user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge FROM users WHERE username = $1
 `
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
@@ -107,6 +180,76 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.AccountBalance,
 		&i.AccountStatus,
 		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
+	)
+	return i, err
+}
+
+const setSelectedAvatar = `-- name: SetSelectedAvatar :one
+UPDATE users SET selected_avatar = $2 WHERE user_id = $1
+RETURNING user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge
+`
+
+type SetSelectedAvatarParams struct {
+	UserID         int64  `json:"user_id"`
+	SelectedAvatar string `json:"selected_avatar"`
+}
+
+func (q *Queries) SetSelectedAvatar(ctx context.Context, arg SetSelectedAvatarParams) (User, error) {
+	row := q.db.QueryRow(ctx, setSelectedAvatar, arg.UserID, arg.SelectedAvatar)
+	var i User
+	err := row.Scan(
+		&i.UserID,
+		&i.Username,
+		&i.Email,
+		&i.Password,
+		&i.CurrentElo,
+		&i.TotalWins,
+		&i.TotalLosses,
+		&i.NumGames,
+		&i.AccountBalance,
+		&i.AccountStatus,
+		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
+	)
+	return i, err
+}
+
+const setSelectedBadge = `-- name: SetSelectedBadge :one
+UPDATE users SET selected_badge = $2 WHERE user_id = $1
+RETURNING user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge
+`
+
+type SetSelectedBadgeParams struct {
+	UserID        int64       `json:"user_id"`
+	SelectedBadge pgtype.Text `json:"selected_badge"`
+}
+
+func (q *Queries) SetSelectedBadge(ctx context.Context, arg SetSelectedBadgeParams) (User, error) {
+	row := q.db.QueryRow(ctx, setSelectedBadge, arg.UserID, arg.SelectedBadge)
+	var i User
+	err := row.Scan(
+		&i.UserID,
+		&i.Username,
+		&i.Email,
+		&i.Password,
+		&i.CurrentElo,
+		&i.TotalWins,
+		&i.TotalLosses,
+		&i.NumGames,
+		&i.AccountBalance,
+		&i.AccountStatus,
+		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
 	)
 	return i, err
 }
@@ -118,7 +261,7 @@ SET current_elo = $2,
     total_losses = $4,
     num_games = $5
 WHERE user_id = $1
-RETURNING user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at
+RETURNING user_id, username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status, created_at, coin_balance, last_daily_reward_at, selected_avatar, selected_badge
 `
 
 type UpdateUserEloAndStatsParams struct {
@@ -150,6 +293,10 @@ func (q *Queries) UpdateUserEloAndStats(ctx context.Context, arg UpdateUserEloAn
 		&i.AccountBalance,
 		&i.AccountStatus,
 		&i.CreatedAt,
+		&i.CoinBalance,
+		&i.LastDailyRewardAt,
+		&i.SelectedAvatar,
+		&i.SelectedBadge,
 	)
 	return i, err
 }

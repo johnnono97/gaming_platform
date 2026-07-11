@@ -193,6 +193,11 @@ func (m *Matcher) matchBucket(
 		requiredPlayers,
 	)
 
+	entryTransactionType := "match_entry"
+	if gameMode == "tournament" {
+		entryTransactionType = "tournament_entry"
+	}
+
 	for index, player := range group {
 		seed := index + 1
 
@@ -221,6 +226,40 @@ func (m *Matcher) matchBucket(
 			player.Queue.QueueID,
 		)
 		if err != nil {
+			return err
+		}
+
+		// Debit the wager now, inside the same transaction as the rest of
+		// match creation, so a player can never be seated at a table they
+		// didn't actually pay into. A concurrent spend that dropped their
+		// balance since the candidate scan above makes this match zero rows
+		// (pgx.ErrNoRows), which aborts and rolls back the whole tick.
+		if _, err := q.AdjustUserCoinBalance(
+			ctx,
+			db.AdjustUserCoinBalanceParams{
+				UserID: player.Queue.UserID,
+				Delta:  -coinWager,
+			},
+		); err != nil {
+			return fmt.Errorf(
+				"debit wager for user %d: %w",
+				player.Queue.UserID,
+				err,
+			)
+		}
+
+		if _, err := q.CreateCoinTransaction(
+			ctx,
+			db.CreateCoinTransactionParams{
+				UserID:          player.Queue.UserID,
+				Amount:          -coinWager,
+				TransactionType: entryTransactionType,
+				Description:     dbutil.TextToPGText("Entry wager for " + gameType + " " + gameMode),
+				RelatedTournamentID: dbutil.Int64ToPGInt8(
+					createdTournament.TournamentID,
+				),
+			},
+		); err != nil {
 			return err
 		}
 	}

@@ -8,7 +8,12 @@ import (
 
 	"gaming_platform/internal/auth"
 	db "gaming_platform/internal/db/gen"
+	"gaming_platform/internal/dbutil"
 )
+
+// dailyLoginRewardCoins is the flat amount granted once per rolling 24h
+// window by handleClaimDailyReward.
+const dailyLoginRewardCoins = 100
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req registerRequest
@@ -90,6 +95,54 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	user, err := q.GetUserByID(r.Context(), userID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toUserResponse(user))
+}
+
+// handleClaimDailyReward grants dailyLoginRewardCoins once per rolling 24h
+// window, tracked by users.last_daily_reward_at.
+func (s *Server) handleClaimDailyReward(w http.ResponseWriter, r *http.Request) {
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "not authenticated")
+		return
+	}
+
+	tx, err := s.pool.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to claim daily reward")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	q := db.New(s.pool).WithTx(tx)
+
+	user, err := q.ClaimDailyLoginReward(r.Context(), db.ClaimDailyLoginRewardParams{
+		UserID:       userID,
+		RewardAmount: dailyLoginRewardCoins,
+	})
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			writeError(w, http.StatusConflict, "daily reward already claimed; try again later")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to claim daily reward")
+		return
+	}
+
+	if _, err := q.CreateCoinTransaction(r.Context(), db.CreateCoinTransactionParams{
+		UserID:          userID,
+		Amount:          dailyLoginRewardCoins,
+		TransactionType: "daily_login",
+		Description:     dbutil.TextToPGText("Daily login reward"),
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to claim daily reward")
+		return
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to claim daily reward")
 		return
 	}
 

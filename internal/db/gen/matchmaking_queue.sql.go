@@ -12,7 +12,11 @@ import (
 )
 
 const cancelQueueEntry = `-- name: CancelQueueEntry :exec
-UPDATE matchmaking_queue SET status = 'cancelled' WHERE queue_id = $1 AND user_id = $2
+UPDATE matchmaking_queue
+SET status = 'cancelled'
+WHERE queue_id = $1
+  AND user_id = $2
+  AND status = 'waiting'
 `
 
 type CancelQueueEntryParams struct {
@@ -26,24 +30,34 @@ func (q *Queries) CancelQueueEntry(ctx context.Context, arg CancelQueueEntryPara
 }
 
 const createQueueEntry = `-- name: CreateQueueEntry :one
-INSERT INTO matchmaking_queue (user_id, game_type, entry_fee, min_elo, max_elo, status)
-VALUES ($1, $2, $3, $4, $5, 'waiting')
-RETURNING queue_id, user_id, game_type, entry_fee, min_elo, max_elo, status, created_at
+INSERT INTO matchmaking_queue (
+    user_id,
+    game_type,
+    game_mode,
+    coin_wager,
+    min_elo,
+    max_elo,
+    status
+)
+VALUES ($1, $2, $3, $4, $5, $6, 'waiting')
+RETURNING queue_id, user_id, game_type, min_elo, max_elo, status, created_at, game_mode, coin_wager
 `
 
 type CreateQueueEntryParams struct {
-	UserID   int64          `json:"user_id"`
-	GameType string         `json:"game_type"`
-	EntryFee pgtype.Numeric `json:"entry_fee"`
-	MinElo   pgtype.Int4    `json:"min_elo"`
-	MaxElo   pgtype.Int4    `json:"max_elo"`
+	UserID    int64       `json:"user_id"`
+	GameType  string      `json:"game_type"`
+	GameMode  string      `json:"game_mode"`
+	CoinWager int64       `json:"coin_wager"`
+	MinElo    pgtype.Int4 `json:"min_elo"`
+	MaxElo    pgtype.Int4 `json:"max_elo"`
 }
 
 func (q *Queries) CreateQueueEntry(ctx context.Context, arg CreateQueueEntryParams) (MatchmakingQueue, error) {
 	row := q.db.QueryRow(ctx, createQueueEntry,
 		arg.UserID,
 		arg.GameType,
-		arg.EntryFee,
+		arg.GameMode,
+		arg.CoinWager,
 		arg.MinElo,
 		arg.MaxElo,
 	)
@@ -52,17 +66,21 @@ func (q *Queries) CreateQueueEntry(ctx context.Context, arg CreateQueueEntryPara
 		&i.QueueID,
 		&i.UserID,
 		&i.GameType,
-		&i.EntryFee,
 		&i.MinElo,
 		&i.MaxElo,
 		&i.Status,
 		&i.CreatedAt,
+		&i.GameMode,
+		&i.CoinWager,
 	)
 	return i, err
 }
 
 const getWaitingQueueEntryForUser = `-- name: GetWaitingQueueEntryForUser :one
-SELECT queue_id, user_id, game_type, entry_fee, min_elo, max_elo, status, created_at FROM matchmaking_queue WHERE user_id = $1 AND status = 'waiting'
+SELECT queue_id, user_id, game_type, min_elo, max_elo, status, created_at, game_mode, coin_wager
+FROM matchmaking_queue
+WHERE user_id = $1
+  AND status = 'waiting'
 `
 
 func (q *Queries) GetWaitingQueueEntryForUser(ctx context.Context, userID int64) (MatchmakingQueue, error) {
@@ -72,22 +90,29 @@ func (q *Queries) GetWaitingQueueEntryForUser(ctx context.Context, userID int64)
 		&i.QueueID,
 		&i.UserID,
 		&i.GameType,
-		&i.EntryFee,
 		&i.MinElo,
 		&i.MaxElo,
 		&i.Status,
 		&i.CreatedAt,
+		&i.GameMode,
+		&i.CoinWager,
 	)
 	return i, err
 }
 
 const listDistinctWaitingBuckets = `-- name: ListDistinctWaitingBuckets :many
-SELECT DISTINCT game_type, entry_fee FROM matchmaking_queue WHERE status = 'waiting'
+SELECT DISTINCT
+    game_type,
+    game_mode,
+    coin_wager
+FROM matchmaking_queue
+WHERE status = 'waiting'
 `
 
 type ListDistinctWaitingBucketsRow struct {
-	GameType string         `json:"game_type"`
-	EntryFee pgtype.Numeric `json:"entry_fee"`
+	GameType  string `json:"game_type"`
+	GameMode  string `json:"game_mode"`
+	CoinWager int64  `json:"coin_wager"`
 }
 
 func (q *Queries) ListDistinctWaitingBuckets(ctx context.Context) ([]ListDistinctWaitingBucketsRow, error) {
@@ -99,7 +124,7 @@ func (q *Queries) ListDistinctWaitingBuckets(ctx context.Context) ([]ListDistinc
 	items := []ListDistinctWaitingBucketsRow{}
 	for rows.Next() {
 		var i ListDistinctWaitingBucketsRow
-		if err := rows.Scan(&i.GameType, &i.EntryFee); err != nil {
+		if err := rows.Scan(&i.GameType, &i.GameMode, &i.CoinWager); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -111,19 +136,24 @@ func (q *Queries) ListDistinctWaitingBuckets(ctx context.Context) ([]ListDistinc
 }
 
 const listWaitingQueueEntries = `-- name: ListWaitingQueueEntries :many
-SELECT queue_id, user_id, game_type, entry_fee, min_elo, max_elo, status, created_at FROM matchmaking_queue
-WHERE game_type = $1 AND entry_fee = $2 AND status = 'waiting'
+SELECT queue_id, user_id, game_type, min_elo, max_elo, status, created_at, game_mode, coin_wager
+FROM matchmaking_queue
+WHERE game_type = $1
+  AND game_mode = $2
+  AND coin_wager = $3
+  AND status = 'waiting'
 ORDER BY created_at
 FOR UPDATE SKIP LOCKED
 `
 
 type ListWaitingQueueEntriesParams struct {
-	GameType string         `json:"game_type"`
-	EntryFee pgtype.Numeric `json:"entry_fee"`
+	GameType  string `json:"game_type"`
+	GameMode  string `json:"game_mode"`
+	CoinWager int64  `json:"coin_wager"`
 }
 
 func (q *Queries) ListWaitingQueueEntries(ctx context.Context, arg ListWaitingQueueEntriesParams) ([]MatchmakingQueue, error) {
-	rows, err := q.db.Query(ctx, listWaitingQueueEntries, arg.GameType, arg.EntryFee)
+	rows, err := q.db.Query(ctx, listWaitingQueueEntries, arg.GameType, arg.GameMode, arg.CoinWager)
 	if err != nil {
 		return nil, err
 	}
@@ -135,11 +165,12 @@ func (q *Queries) ListWaitingQueueEntries(ctx context.Context, arg ListWaitingQu
 			&i.QueueID,
 			&i.UserID,
 			&i.GameType,
-			&i.EntryFee,
 			&i.MinElo,
 			&i.MaxElo,
 			&i.Status,
 			&i.CreatedAt,
+			&i.GameMode,
+			&i.CoinWager,
 		); err != nil {
 			return nil, err
 		}
@@ -152,7 +183,9 @@ func (q *Queries) ListWaitingQueueEntries(ctx context.Context, arg ListWaitingQu
 }
 
 const markQueueEntryMatched = `-- name: MarkQueueEntryMatched :exec
-UPDATE matchmaking_queue SET status = 'matched' WHERE queue_id = $1
+UPDATE matchmaking_queue
+SET status = 'matched'
+WHERE queue_id = $1
 `
 
 func (q *Queries) MarkQueueEntryMatched(ctx context.Context, queueID int64) error {

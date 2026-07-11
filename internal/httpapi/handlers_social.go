@@ -20,6 +20,10 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid user id")
 		return
 	}
+	if followedID == followerID {
+		writeError(w, http.StatusBadRequest, "cannot follow yourself")
+		return
+	}
 
 	q := db.New(s.pool)
 	if err := q.CreateFollow(r.Context(), db.CreateFollowParams{

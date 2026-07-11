@@ -12,9 +12,18 @@ import (
 
 type Querier interface {
 	ActivateMatch(ctx context.Context, arg ActivateMatchParams) (Match, error)
+	// Applies a signed delta to a user's coin balance. The WHERE clause blocks
+	// overdraft atomically (no separate check-then-debit race): a debit whose
+	// magnitude exceeds the current balance matches zero rows and comes back as
+	// pgx.ErrNoRows to the caller.
+	AdjustUserCoinBalance(ctx context.Context, arg AdjustUserCoinBalanceParams) (User, error)
 	CancelQueueEntry(ctx context.Context, arg CancelQueueEntryParams) error
+	// Grants the daily reward once per rolling 24h window. Matches zero rows
+	// (pgx.ErrNoRows) if the caller already claimed within the last 24h.
+	ClaimDailyLoginReward(ctx context.Context, arg ClaimDailyLoginRewardParams) (User, error)
 	CompleteMatch(ctx context.Context, arg CompleteMatchParams) (Match, error)
 	CompleteTournament(ctx context.Context, arg CompleteTournamentParams) (Tournament, error)
+	CreateCoinTransaction(ctx context.Context, arg CreateCoinTransactionParams) (CoinTransaction, error)
 	CreateFollow(ctx context.Context, arg CreateFollowParams) error
 	CreateFraudReport(ctx context.Context, arg CreateFraudReportParams) (FraudReport, error)
 	CreateMatch(ctx context.Context, arg CreateMatchParams) (Match, error)
@@ -26,6 +35,7 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeleteFollow(ctx context.Context, arg DeleteFollowParams) error
 	GetActiveMatchForUser(ctx context.Context, player1ID int64) (Match, error)
+	GetCosmeticItem(ctx context.Context, cosmeticItemID int64) (CosmeticItem, error)
 	GetFraudReport(ctx context.Context, fraudReportID int64) (FraudReport, error)
 	GetMatch(ctx context.Context, matchID int64) (Match, error)
 	GetMatchClockForUser(ctx context.Context, arg GetMatchClockForUserParams) (MatchClock, error)
@@ -35,6 +45,9 @@ type Querier interface {
 	GetUserByID(ctx context.Context, userID int64) (User, error)
 	GetUserByUsername(ctx context.Context, username string) (User, error)
 	GetWaitingQueueEntryForUser(ctx context.Context, userID int64) (MatchmakingQueue, error)
+	GrantCosmeticToUser(ctx context.Context, arg GrantCosmeticToUserParams) error
+	ListActiveCosmetics(ctx context.Context) ([]CosmeticItem, error)
+	ListCoinTransactionsForUser(ctx context.Context, arg ListCoinTransactionsForUserParams) ([]CoinTransaction, error)
 	ListDistinctWaitingBuckets(ctx context.Context) ([]ListDistinctWaitingBucketsRow, error)
 	ListFollowers(ctx context.Context, followedUserID int64) ([]Follow, error)
 	ListFollowing(ctx context.Context, followingUserID int64) ([]Follow, error)
@@ -43,15 +56,19 @@ type Querier interface {
 	ListMatchesByTournament(ctx context.Context, tournamentID int64) ([]Match, error)
 	ListPostsByUser(ctx context.Context, userID int64) ([]Post, error)
 	ListTournamentPlayers(ctx context.Context, tournamentID int64) ([]TournamentPlayer, error)
+	ListUserCosmeticItemIDs(ctx context.Context, userID int64) ([]int64, error)
 	ListWaitingQueueEntries(ctx context.Context, arg ListWaitingQueueEntriesParams) ([]MatchmakingQueue, error)
 	MarkQueueEntryMatched(ctx context.Context, queueID int64) error
 	SetMatchTurn(ctx context.Context, arg SetMatchTurnParams) error
+	SetSelectedAvatar(ctx context.Context, arg SetSelectedAvatarParams) (User, error)
+	SetSelectedBadge(ctx context.Context, arg SetSelectedBadgeParams) (User, error)
 	SetTournamentPlayerResult(ctx context.Context, arg SetTournamentPlayerResultParams) error
 	StartTournament(ctx context.Context, tournamentID int64) (Tournament, error)
 	UpdateFraudReportStatus(ctx context.Context, arg UpdateFraudReportStatusParams) (FraudReport, error)
 	UpdateMatchClock(ctx context.Context, arg UpdateMatchClockParams) (MatchClock, error)
 	UpdatePostStatus(ctx context.Context, arg UpdatePostStatusParams) (Post, error)
 	UpdateUserEloAndStats(ctx context.Context, arg UpdateUserEloAndStatsParams) (User, error)
+	UserOwnsCosmetic(ctx context.Context, arg UserOwnsCosmeticParams) (bool, error)
 }
 
 var _ Querier = (*Queries)(nil)

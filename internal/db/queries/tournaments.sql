@@ -1,6 +1,6 @@
 -- name: CreateTournament :one
-INSERT INTO tournaments (game_type, status, entry_fee, total_pool, platform_fee, grand_prize)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO tournaments (game_type, game_mode, status, coin_wager, total_coin_pool, winner_coin_prize, bonus_coins)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: GetTournament :one

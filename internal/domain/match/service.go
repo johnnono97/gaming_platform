@@ -468,11 +468,54 @@ func (s *Service) advanceBracket(ctx context.Context, tournamentID int64, comple
 	}
 
 	if completed.Round == tournament.RoundFinal {
-		if winnerUserID == 0 {
-			return nil // drawn final; no tiebreak defined
+		// The payout (or refund) and CompleteTournament must land together:
+		// crediting coins without recording the tournament as completed (or
+		// vice versa) would leave the ledger and the bracket disagreeing
+		// about whether the prize was paid.
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+		qtx := db.New(s.pool).WithTx(tx)
+
+		tour, err := qtx.GetTournament(ctx, tournamentID)
+		if err != nil {
+			return err
 		}
 
-		matches, err := q.ListMatchesByTournament(ctx, tournamentID)
+		if winnerUserID == 0 {
+			// Drawn final: no tiebreak mechanism is defined, so refund each
+			// finalist's wager rather than stranding it in a tournament that
+			// can never advance.
+			for _, uid := range []int64{completed.Player1ID, completed.Player2ID} {
+				if _, err := qtx.AdjustUserCoinBalance(ctx, db.AdjustUserCoinBalanceParams{
+					UserID: uid,
+					Delta:  tour.CoinWager,
+				}); err != nil {
+					return err
+				}
+				if _, err := qtx.CreateCoinTransaction(ctx, db.CreateCoinTransactionParams{
+					UserID:              uid,
+					Amount:              tour.CoinWager,
+					TransactionType:     "refund",
+					Description:         dbutil.TextToPGText("Wager refund for drawn final"),
+					RelatedMatchID:      dbutil.Int64ToPGInt8(completed.MatchID),
+					RelatedTournamentID: dbutil.Int64ToPGInt8(tournamentID),
+				}); err != nil {
+					return err
+				}
+			}
+			if _, err := qtx.CompleteTournament(ctx, db.CompleteTournamentParams{
+				TournamentID: tournamentID,
+				WinnerUserID: pgtype.Int8{},
+			}); err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
+		}
+
+		matches, err := qtx.ListMatchesByTournament(ctx, tournamentID)
 		if err != nil {
 			return err
 		}
@@ -500,7 +543,7 @@ func (s *Service) advanceBracket(ctx context.Context, tournamentID int64, comple
 
 		results := tournament.FinalResults(winnerUserID, finalistID, semifinalLosers)
 		for uid, result := range results {
-			if err := q.SetTournamentPlayerResult(ctx, db.SetTournamentPlayerResultParams{
+			if err := qtx.SetTournamentPlayerResult(ctx, db.SetTournamentPlayerResultParams{
 				TournamentID: tournamentID,
 				UserID:       uid,
 				FinalResult:  dbutil.TextToPGText(result),
@@ -509,11 +552,34 @@ func (s *Service) advanceBracket(ctx context.Context, tournamentID int64, comple
 			}
 		}
 
-		_, err = q.CompleteTournament(ctx, db.CompleteTournamentParams{
+		payoutType := "match_winnings"
+		if tour.GameMode == "tournament" {
+			payoutType = "tournament_winnings"
+		}
+		if _, err := qtx.AdjustUserCoinBalance(ctx, db.AdjustUserCoinBalanceParams{
+			UserID: winnerUserID,
+			Delta:  tour.WinnerCoinPrize,
+		}); err != nil {
+			return err
+		}
+		if _, err := qtx.CreateCoinTransaction(ctx, db.CreateCoinTransactionParams{
+			UserID:              winnerUserID,
+			Amount:              tour.WinnerCoinPrize,
+			TransactionType:     payoutType,
+			Description:         dbutil.TextToPGText("Prize payout"),
+			RelatedMatchID:      dbutil.Int64ToPGInt8(completed.MatchID),
+			RelatedTournamentID: dbutil.Int64ToPGInt8(tournamentID),
+		}); err != nil {
+			return err
+		}
+
+		if _, err := qtx.CompleteTournament(ctx, db.CompleteTournamentParams{
 			TournamentID: tournamentID,
 			WinnerUserID: dbutil.Int64ToPGInt8(winnerUserID),
-		})
-		return err
+		}); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 
 	return nil

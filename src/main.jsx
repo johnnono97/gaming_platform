@@ -222,6 +222,8 @@ function Dashboard({
 
   const [posts, setPosts] = useState([])
 
+  const [cosmetics, setCosmetics] = useState([])
+
   const [lookup, setLookup] = useState({
     tournamentID: '',
     matchID: '',
@@ -265,11 +267,64 @@ function Dashboard({
     }
   }, [token, activeMatch])
 
+  useEffect(() => {
+    api('/cosmetics', { token })
+      .then(setCosmetics)
+      .catch(err => onMessage(err.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token])
+
+  async function buyCosmetic(item) {
+    try {
+      await api(`/cosmetics/${item.cosmetic_item_id}/purchase`, {
+        token,
+        method: 'POST'
+      })
+      const [refreshedCosmetics, refreshedUser] = await Promise.all([
+        api('/cosmetics', { token }),
+        api('/me', { token })
+      ])
+      setCosmetics(refreshedCosmetics)
+      onUser(refreshedUser)
+      onMessage(`Purchased ${item.name}.`)
+    } catch (err) {
+      onMessage(err.message)
+    }
+  }
+
+  async function equipCosmetic(item) {
+    try {
+      const path = item.item_type === 'avatar' ? '/me/avatar' : '/me/badge'
+      const data = await api(path, {
+        token,
+        method: 'POST',
+        body: { cosmetic_item_id: item.cosmetic_item_id }
+      })
+      onUser(data)
+      onMessage(`Equipped ${item.name}.`)
+    } catch (err) {
+      onMessage(err.message)
+    }
+  }
+
   async function refreshMe() {
     try {
       const data = await api('/me', { token })
       onUser(data)
       onMessage('Profile refreshed.')
+    } catch (err) {
+      onMessage(err.message)
+    }
+  }
+
+  async function claimDailyReward() {
+    try {
+      const data = await api('/me/daily-reward', {
+        token,
+        method: 'POST'
+      })
+      onUser(data)
+      onMessage('Daily reward claimed!')
     } catch (err) {
       onMessage(err.message)
     }
@@ -417,9 +472,15 @@ function Dashboard({
           />
         </div>
 
-        <button onClick={refreshMe}>
-          Refresh Profile
-        </button>
+        <div className="row">
+          <button onClick={refreshMe}>
+            Refresh Profile
+          </button>
+
+          <button onClick={claimDailyReward}>
+            Claim Daily Reward
+          </button>
+        </div>
       </div>
 
       <div className="card matchmaking-card">
@@ -591,6 +652,35 @@ function Dashboard({
           onExit={() => setActiveMatch(null)}
         />
       )}
+
+      <div className="card wide cosmetics-card">
+        <h2>
+          <Trophy />
+          Cosmetic Shop
+        </h2>
+
+        <p>Spend coins on avatars and badges. Equip anything you own.</p>
+
+        <div className="cosmetics-grid">
+          {cosmetics.map(item => (
+            <div className="cosmetic-item" key={item.cosmetic_item_id}>
+              <b>{item.name}</b>
+              <span className="mode-detail">{item.item_type} · {item.coin_price} 🪙</span>
+              <p>{item.description}</p>
+              {item.owned ? (
+                <button onClick={() => equipCosmetic(item)}>Equip</button>
+              ) : (
+                <button
+                  onClick={() => buyCosmetic(item)}
+                  disabled={coinBalance < item.coin_price}
+                >
+                  Buy
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="card">
         <h2>

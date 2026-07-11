@@ -15,7 +15,7 @@ const completeTournament = `-- name: CompleteTournament :one
 UPDATE tournaments
 SET status = 'completed', winner_user_id = $2, completed_at = now()
 WHERE tournament_id = $1
-RETURNING tournament_id, game_type, status, entry_fee, total_pool, platform_fee, grand_prize, winner_user_id, created_at, started_at, completed_at
+RETURNING tournament_id, game_type, status, winner_user_id, created_at, started_at, completed_at, game_mode, coin_wager, total_coin_pool, winner_coin_prize, bonus_coins
 `
 
 type CompleteTournamentParams struct {
@@ -30,61 +30,65 @@ func (q *Queries) CompleteTournament(ctx context.Context, arg CompleteTournament
 		&i.TournamentID,
 		&i.GameType,
 		&i.Status,
-		&i.EntryFee,
-		&i.TotalPool,
-		&i.PlatformFee,
-		&i.GrandPrize,
 		&i.WinnerUserID,
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.CompletedAt,
+		&i.GameMode,
+		&i.CoinWager,
+		&i.TotalCoinPool,
+		&i.WinnerCoinPrize,
+		&i.BonusCoins,
 	)
 	return i, err
 }
 
 const createTournament = `-- name: CreateTournament :one
-INSERT INTO tournaments (game_type, status, entry_fee, total_pool, platform_fee, grand_prize)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING tournament_id, game_type, status, entry_fee, total_pool, platform_fee, grand_prize, winner_user_id, created_at, started_at, completed_at
+INSERT INTO tournaments (game_type, game_mode, status, coin_wager, total_coin_pool, winner_coin_prize, bonus_coins)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING tournament_id, game_type, status, winner_user_id, created_at, started_at, completed_at, game_mode, coin_wager, total_coin_pool, winner_coin_prize, bonus_coins
 `
 
 type CreateTournamentParams struct {
-	GameType    string         `json:"game_type"`
-	Status      string         `json:"status"`
-	EntryFee    pgtype.Numeric `json:"entry_fee"`
-	TotalPool   pgtype.Numeric `json:"total_pool"`
-	PlatformFee pgtype.Numeric `json:"platform_fee"`
-	GrandPrize  pgtype.Numeric `json:"grand_prize"`
+	GameType        string `json:"game_type"`
+	GameMode        string `json:"game_mode"`
+	Status          string `json:"status"`
+	CoinWager       int64  `json:"coin_wager"`
+	TotalCoinPool   int64  `json:"total_coin_pool"`
+	WinnerCoinPrize int64  `json:"winner_coin_prize"`
+	BonusCoins      int64  `json:"bonus_coins"`
 }
 
 func (q *Queries) CreateTournament(ctx context.Context, arg CreateTournamentParams) (Tournament, error) {
 	row := q.db.QueryRow(ctx, createTournament,
 		arg.GameType,
+		arg.GameMode,
 		arg.Status,
-		arg.EntryFee,
-		arg.TotalPool,
-		arg.PlatformFee,
-		arg.GrandPrize,
+		arg.CoinWager,
+		arg.TotalCoinPool,
+		arg.WinnerCoinPrize,
+		arg.BonusCoins,
 	)
 	var i Tournament
 	err := row.Scan(
 		&i.TournamentID,
 		&i.GameType,
 		&i.Status,
-		&i.EntryFee,
-		&i.TotalPool,
-		&i.PlatformFee,
-		&i.GrandPrize,
 		&i.WinnerUserID,
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.CompletedAt,
+		&i.GameMode,
+		&i.CoinWager,
+		&i.TotalCoinPool,
+		&i.WinnerCoinPrize,
+		&i.BonusCoins,
 	)
 	return i, err
 }
 
 const getTournament = `-- name: GetTournament :one
-SELECT tournament_id, game_type, status, entry_fee, total_pool, platform_fee, grand_prize, winner_user_id, created_at, started_at, completed_at FROM tournaments WHERE tournament_id = $1
+SELECT tournament_id, game_type, status, winner_user_id, created_at, started_at, completed_at, game_mode, coin_wager, total_coin_pool, winner_coin_prize, bonus_coins FROM tournaments WHERE tournament_id = $1
 `
 
 func (q *Queries) GetTournament(ctx context.Context, tournamentID int64) (Tournament, error) {
@@ -94,14 +98,15 @@ func (q *Queries) GetTournament(ctx context.Context, tournamentID int64) (Tourna
 		&i.TournamentID,
 		&i.GameType,
 		&i.Status,
-		&i.EntryFee,
-		&i.TotalPool,
-		&i.PlatformFee,
-		&i.GrandPrize,
 		&i.WinnerUserID,
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.CompletedAt,
+		&i.GameMode,
+		&i.CoinWager,
+		&i.TotalCoinPool,
+		&i.WinnerCoinPrize,
+		&i.BonusCoins,
 	)
 	return i, err
 }
@@ -110,7 +115,7 @@ const startTournament = `-- name: StartTournament :one
 UPDATE tournaments
 SET status = 'active', started_at = now()
 WHERE tournament_id = $1
-RETURNING tournament_id, game_type, status, entry_fee, total_pool, platform_fee, grand_prize, winner_user_id, created_at, started_at, completed_at
+RETURNING tournament_id, game_type, status, winner_user_id, created_at, started_at, completed_at, game_mode, coin_wager, total_coin_pool, winner_coin_prize, bonus_coins
 `
 
 func (q *Queries) StartTournament(ctx context.Context, tournamentID int64) (Tournament, error) {
@@ -120,14 +125,15 @@ func (q *Queries) StartTournament(ctx context.Context, tournamentID int64) (Tour
 		&i.TournamentID,
 		&i.GameType,
 		&i.Status,
-		&i.EntryFee,
-		&i.TotalPool,
-		&i.PlatformFee,
-		&i.GrandPrize,
 		&i.WinnerUserID,
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.CompletedAt,
+		&i.GameMode,
+		&i.CoinWager,
+		&i.TotalCoinPool,
+		&i.WinnerCoinPrize,
+		&i.BonusCoins,
 	)
 	return i, err
 }

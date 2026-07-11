@@ -25,6 +25,10 @@ func (s *Server) handleCreateFraudReport(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "reported_user_id and reason are required")
 		return
 	}
+	if req.ReportedUserID == userID {
+		writeError(w, http.StatusBadRequest, "cannot report yourself")
+		return
+	}
 
 	var tournamentID, matchID pgtype.Int8
 	if req.TournamentID != nil {

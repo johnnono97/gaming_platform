@@ -86,6 +86,25 @@ func (s *Server) handleJoinQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	_, err = q.GetActiveMatchForUser(r.Context(), userID)
+	if err == nil {
+		writeError(
+			w,
+			http.StatusConflict,
+			"already in an active match",
+		)
+		return
+	}
+
+	if err != pgx.ErrNoRows {
+		writeError(
+			w,
+			http.StatusInternalServerError,
+			"failed to check existing match",
+		)
+		return
+	}
+
 	var minElo pgtype.Int4
 	var maxElo pgtype.Int4
 

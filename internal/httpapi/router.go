@@ -44,6 +44,12 @@ func (s *Server) Router() http.Handler {
 		r.Use(auth.Middleware(s.issuer))
 
 		r.Get("/me", s.handleMe)
+		r.Post("/me/daily-reward", s.handleClaimDailyReward)
+		r.Post("/me/avatar", s.handleEquipAvatar)
+		r.Post("/me/badge", s.handleEquipBadge)
+
+		r.Get("/cosmetics", s.handleListCosmetics)
+		r.Post("/cosmetics/{cosmeticItemID}/purchase", s.handleBuyCosmetic)
 
 		r.Post("/matchmaking/queue", s.handleJoinQueue)
 		r.Delete("/matchmaking/queue/{queueID}", s.handleCancelQueue)

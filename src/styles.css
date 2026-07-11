@@ -215,4 +215,30 @@
   .mode-grid {
     grid-template-columns: 1fr;
   }
+
+  .cosmetics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cosmetics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cosmetic-item {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 16px;
+}
+
+.cosmetic-item p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 13px;
+  line-height: 1.4;
 }

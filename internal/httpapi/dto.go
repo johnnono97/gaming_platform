@@ -182,6 +182,32 @@ func toTournamentResponse(
 	return resp
 }
 
+type cosmeticItemResponse struct {
+	CosmeticItemID int64  `json:"cosmetic_item_id"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	ItemType       string `json:"item_type"`
+	ImageKey       string `json:"image_key"`
+	CoinPrice      int64  `json:"coin_price"`
+	Owned          bool   `json:"owned"`
+}
+
+func toCosmeticItemResponse(item db.CosmeticItem, owned bool) cosmeticItemResponse {
+	return cosmeticItemResponse{
+		CosmeticItemID: item.CosmeticItemID,
+		Name:           item.Name,
+		Description:    dbutil.PGTextToString(item.Description),
+		ItemType:       item.ItemType,
+		ImageKey:       item.ImageKey,
+		CoinPrice:      item.CoinPrice,
+		Owned:          owned,
+	}
+}
+
+type equipCosmeticRequest struct {
+	CosmeticItemID int64 `json:"cosmetic_item_id"`
+}
+
 type createFraudReportRequest struct {
 	ReportedUserID int64  `json:"reported_user_id"`
 	TournamentID   *int64 `json:"tournament_id"`

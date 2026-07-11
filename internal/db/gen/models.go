@@ -8,6 +8,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CoinTransaction struct {
+	CoinTransactionID   int64              `json:"coin_transaction_id"`
+	UserID              int64              `json:"user_id"`
+	Amount              int64              `json:"amount"`
+	TransactionType     string             `json:"transaction_type"`
+	Description         pgtype.Text        `json:"description"`
+	RelatedMatchID      pgtype.Int8        `json:"related_match_id"`
+	RelatedTournamentID pgtype.Int8        `json:"related_tournament_id"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type CosmeticItem struct {
+	CosmeticItemID int64              `json:"cosmetic_item_id"`
+	Name           string             `json:"name"`
+	Description    pgtype.Text        `json:"description"`
+	ItemType       string             `json:"item_type"`
+	ImageKey       string             `json:"image_key"`
+	CoinPrice      int64              `json:"coin_price"`
+	IsActive       bool               `json:"is_active"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type Follow struct {
 	FollowingUserID int64              `json:"following_user_id"`
 	FollowedUserID  int64              `json:"followed_user_id"`
@@ -53,11 +75,12 @@ type MatchmakingQueue struct {
 	QueueID   int64              `json:"queue_id"`
 	UserID    int64              `json:"user_id"`
 	GameType  string             `json:"game_type"`
-	EntryFee  pgtype.Numeric     `json:"entry_fee"`
 	MinElo    pgtype.Int4        `json:"min_elo"`
 	MaxElo    pgtype.Int4        `json:"max_elo"`
 	Status    pgtype.Text        `json:"status"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	GameMode  string             `json:"game_mode"`
+	CoinWager int64              `json:"coin_wager"`
 }
 
 type Payment struct {
@@ -81,17 +104,18 @@ type Post struct {
 }
 
 type Tournament struct {
-	TournamentID int64              `json:"tournament_id"`
-	GameType     string             `json:"game_type"`
-	Status       string             `json:"status"`
-	EntryFee     pgtype.Numeric     `json:"entry_fee"`
-	TotalPool    pgtype.Numeric     `json:"total_pool"`
-	PlatformFee  pgtype.Numeric     `json:"platform_fee"`
-	GrandPrize   pgtype.Numeric     `json:"grand_prize"`
-	WinnerUserID pgtype.Int8        `json:"winner_user_id"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	StartedAt    pgtype.Timestamptz `json:"started_at"`
-	CompletedAt  pgtype.Timestamptz `json:"completed_at"`
+	TournamentID    int64              `json:"tournament_id"`
+	GameType        string             `json:"game_type"`
+	Status          string             `json:"status"`
+	WinnerUserID    pgtype.Int8        `json:"winner_user_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	StartedAt       pgtype.Timestamptz `json:"started_at"`
+	CompletedAt     pgtype.Timestamptz `json:"completed_at"`
+	GameMode        string             `json:"game_mode"`
+	CoinWager       int64              `json:"coin_wager"`
+	TotalCoinPool   int64              `json:"total_coin_pool"`
+	WinnerCoinPrize int64              `json:"winner_coin_prize"`
+	BonusCoins      int64              `json:"bonus_coins"`
 }
 
 type TournamentPlayer struct {
@@ -104,17 +128,27 @@ type TournamentPlayer struct {
 }
 
 type User struct {
+	UserID            int64              `json:"user_id"`
+	Username          string             `json:"username"`
+	Email             string             `json:"email"`
+	Password          string             `json:"password"`
+	CurrentElo        pgtype.Int4        `json:"current_elo"`
+	TotalWins         pgtype.Int4        `json:"total_wins"`
+	TotalLosses       pgtype.Int4        `json:"total_losses"`
+	NumGames          pgtype.Int4        `json:"num_games"`
+	AccountBalance    pgtype.Numeric     `json:"account_balance"`
+	AccountStatus     pgtype.Text        `json:"account_status"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	CoinBalance       int64              `json:"coin_balance"`
+	LastDailyRewardAt pgtype.Timestamptz `json:"last_daily_reward_at"`
+	SelectedAvatar    string             `json:"selected_avatar"`
+	SelectedBadge     pgtype.Text        `json:"selected_badge"`
+}
+
+type UserCosmetic struct {
 	UserID         int64              `json:"user_id"`
-	Username       string             `json:"username"`
-	Email          string             `json:"email"`
-	Password       string             `json:"password"`
-	CurrentElo     pgtype.Int4        `json:"current_elo"`
-	TotalWins      pgtype.Int4        `json:"total_wins"`
-	TotalLosses    pgtype.Int4        `json:"total_losses"`
-	NumGames       pgtype.Int4        `json:"num_games"`
-	AccountBalance pgtype.Numeric     `json:"account_balance"`
-	AccountStatus  pgtype.Text        `json:"account_status"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	CosmeticItemID int64              `json:"cosmetic_item_id"`
+	PurchasedAt    pgtype.Timestamptz `json:"purchased_at"`
 }
 
 type UserHistoryLog struct {
