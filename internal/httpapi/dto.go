@@ -141,27 +141,43 @@ type tournamentResponse struct {
 	Matches      []matchResponse            `json:"matches"`
 }
 
-func toTournamentResponse(t db.Tournament, players []db.TournamentPlayer, matches []db.Match) tournamentResponse {
+func toTournamentResponse(
+	t db.Tournament,
+	players []db.TournamentPlayer,
+	matches []db.Match,
+) tournamentResponse {
 	resp := tournamentResponse{
-		TournamentID: t.TournamentID,
-		GameType:     t.GameType,
-		Status:       t.Status,
-		EntryFee:     dbutil.NumericToFloat64(t.EntryFee),
-		TotalPool:    dbutil.NumericToFloat64(t.TotalPool),
-		PlatformFee:  dbutil.NumericToFloat64(t.PlatformFee),
-		GrandPrize:   dbutil.NumericToFloat64(t.GrandPrize),
+		TournamentID:    t.TournamentID,
+		GameType:        t.GameType,
+		GameMode:        t.GameMode,
+		Status:          t.Status,
+		CoinWager:       t.CoinWager,
+		TotalCoinPool:   t.TotalCoinPool,
+		WinnerCoinPrize: t.WinnerCoinPrize,
+		BonusCoins:      t.BonusCoins,
 	}
+
 	if t.WinnerUserID.Valid {
-		v := t.WinnerUserID.Int64
-		resp.WinnerUserID = &v
+		value := t.WinnerUserID.Int64
+		resp.WinnerUserID = &value
 	}
-	for _, p := range players {
-		resp.Players = append(resp.Players, toTournamentPlayerResponse(p))
+
+	for _, player := range players {
+		resp.Players = append(
+			resp.Players,
+			toTournamentPlayerResponse(player),
+		)
 	}
-	for _, m := range matches {
-		resp.Matches = append(resp.Matches, toMatchResponse(m))
+
+	for _, match := range matches {
+		resp.Matches = append(
+			resp.Matches,
+			toMatchResponse(match),
+		)
 	}
+
 	return resp
+}turn resp
 }
 
 type createFraudReportRequest struct {
