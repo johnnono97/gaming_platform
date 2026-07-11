@@ -9,6 +9,8 @@ function App() {
   const [token, setToken] = useState(localStorage.getItem('gp_token') || '')
   const [user, setUser] = useState(null)
   const [message, setMessage] = useState('')
+  const [gameMode, setGameMode] = useState('one_vs_one')
+  const [coinWager, setCoinWager] = useState(50)
 
   useEffect(() => {
     if (!token) return
@@ -124,16 +126,31 @@ function Dashboard({ user, token, onUser, onMessage }) {
   }
 
   async function joinQueue() {
-    try {
-      const data = await api('/matchmaking/queue', {
-        token,
-        method: 'POST',
-        body: { game_type: 'chess', entry_fee: 1.0, min_elo: 800, max_elo: 2000 }
-      })
-      setQueue(data)
-      onMessage('Joined matchmaking queue.')
-    } catch (err) { onMessage(err.message) }
+  try {
+    const data = await api('/matchmaking/queue', {
+      token,
+      method: 'POST',
+      body: {
+        game_type: 'chess',
+        game_mode: gameMode,
+        coin_wager: Number(coinWager),
+        min_elo: 800,
+        max_elo: 2000
+      }
+    })
+
+    setQueue(data)
+
+    const modeName =
+      gameMode === 'tournament'
+        ? '4-player tournament'
+        : '1v1 match'
+
+    onMessage(`Joined the ${modeName} queue.`)
+  } catch (err) {
+    onMessage(err.message)
   }
+}
 
   async function cancelQueue() {
     if (!queue?.queue_id) return
@@ -171,74 +188,119 @@ function Dashboard({ user, token, onUser, onMessage }) {
   }
 
   return (
-    <section className="grid">
-      <div className="card profile">
-        <div className="avatar"><User /></div>
+  <div className="card matchmaking-card">
+    <div className="section-heading">
+      <div>
+        <h2><Users /> Choose a Game Mode</h2>
+        <p>Select how you want to compete before entering matchmaking.</p>
+      </div>
+  
+      <div className="coin-balance">
+        <span>Coin balance</span>
+        <strong>{user.coin_balance ?? 0} 🪙</strong>
+      </div>
+    </div>
+  
+    <div className="mode-grid">
+      <button
+        type="button"
+        className={`mode-card ${gameMode === 'one_vs_one' ? 'selected' : ''}`}
+        onClick={() => setGameMode('one_vs_one')}
+        disabled={!!queue || !!activeMatch}
+      >
+        <div className="mode-icon">♟</div>
         <div>
-          <h2>{user.username}</h2>
-          <p>{user.email}</p>
+          <h3>1v1 Match</h3>
+          <p>Get matched directly against one opponent.</p>
+          <span className="mode-detail">Fastest matchmaking</span>
         </div>
-        <div className="stats">
-          <Stat label="Elo" value={user.current_elo}/>
-          <Stat label="Record" value={record}/>
-          <Stat label="Balance" value={`$${user.account_balance}`}/>
-          <Stat label="Status" value={user.account_status}/>
+      </button>
+  
+      <button
+        type="button"
+        className={`mode-card ${gameMode === 'tournament' ? 'selected' : ''}`}
+        onClick={() => setGameMode('tournament')}
+        disabled={!!queue || !!activeMatch}
+      >
+        <div className="mode-icon">🏆</div>
+        <div>
+          <h3>4-Player Tournament</h3>
+          <p>Win a semifinal and final to become champion.</p>
+          <span className="mode-detail">Includes bonus coin rewards</span>
         </div>
-        <button onClick={refreshMe}>Refresh Profile</button>
+      </button>
+    </div>
+  
+    <label className="wager-field">
+      Virtual coin wager
+      <select
+        value={coinWager}
+        onChange={event => setCoinWager(Number(event.target.value))}
+        disabled={!!queue || !!activeMatch}
+      >
+        <option value={25}>25 coins</option>
+        <option value={50}>50 coins</option>
+        <option value={100}>100 coins</option>
+        <option value={250}>250 coins</option>
+      </select>
+    </label>
+  
+    {gameMode === 'tournament' && (
+      <div className="reward-banner">
+        <Trophy size={18} />
+        Tournament champions receive the combined prize pool plus a bonus reward.
       </div>
-
-      <div className="card">
-        <h2><Users/> Matchmaking</h2>
-        <p>Join a $1 chess queue. The backend creates tournaments once 4 compatible players are waiting.</p>
-        {queue ? (
-            <div className="post">
-              <b>Searching for players...</b>
-              <span>Game: {queue.game_type} · Entry fee: ${queue.entry_fee}</span>
-              <p>Status: {queue.status}</p>
-            </div>
-          ) : (
-            <p className="muted">{activeMatch ? 'You are in a match below.' : 'Not currently queued.'}</p>
-          )}
-        <div className="row">
-          <button onClick={joinQueue} disabled={!!activeMatch}>Join Queue</button>
-          <button className="danger" onClick={cancelQueue} disabled={!queue}>Cancel Queue</button>
+    )}
+  
+    {queue ? (
+      <div className="queue-status">
+        <div className="queue-spinner" />
+  
+        <div>
+          <b>Searching for players...</b>
+          <p>
+            {gameMode === 'tournament'
+              ? 'Waiting for four compatible players'
+              : 'Waiting for one compatible opponent'}
+          </p>
+          <span>
+            Wager: {queue.coin_wager ?? coinWager} coins · Status: {queue.status}
+          </span>
         </div>
       </div>
-
-      {activeMatch && (
-        <MatchRoom
-          matchId={activeMatch.match_id}
-          token={token}
-          userId={user.user_id}
-          onExit={() => setActiveMatch(null)}
-        />
-      )}
-
-      <div className="card">
-        <h2><Send/> Social Post</h2>
-        <form onSubmit={createPost}>
-          <label>Title<input value={post.title} onChange={e => setPost({ ...post, title: e.target.value })}/></label>
-          <label>Body<textarea value={post.body} onChange={e => setPost({ ...post, body: e.target.value })}/></label>
-          <div className="row"><button>Create Post</button><button type="button" onClick={loadMyPosts}>Load My Posts</button></div>
-        </form>
-        {posts.map(p => <article className="post" key={p.post_id}><b>{p.title}</b><span>#{p.post_id} · {p.status}</span><p>{p.body}</p></article>)}
-      </div>
-
-      <div className="card">
-        <h2><Search/> Lookups</h2>
-        <div className="lookup"><input placeholder="Tournament ID" value={lookup.tournamentID} onChange={e => setLookup({...lookup, tournamentID:e.target.value})}/><button onClick={() => fetchThing('tournament')}>Get</button></div>
-        <div className="lookup"><input placeholder="Match ID" value={lookup.matchID} onChange={e => setLookup({...lookup, matchID:e.target.value})}/><button onClick={() => fetchThing('match')}>Get</button></div>
-        <div className="lookup"><input placeholder="Post ID" value={lookup.postID} onChange={e => setLookup({...lookup, postID:e.target.value})}/><button onClick={() => fetchThing('post')}>Get</button></div>
-        {result && <pre>{JSON.stringify(result, null, 2)}</pre>}
-      </div>
-
-      <div className="card wide">
-        <h2><ShieldAlert/> Notes</h2>
-        <p>Join the queue to get matched into a tournament; once paired, your live chess board appears above and connects automatically over WebSocket.</p>
-      </div>
-    </section>
-  )
-}
+    ) : (
+      <p className="muted">
+        {activeMatch
+          ? 'You are currently in a match.'
+          : 'Choose a mode and wager to begin.'}
+      </p>
+    )}
+  
+    <div className="row">
+      <button
+        onClick={joinQueue}
+        disabled={!!queue || !!activeMatch || coinWager > (user.coin_balance ?? 0)}
+      >
+        {gameMode === 'tournament'
+          ? 'Join Tournament Queue'
+          : 'Find 1v1 Opponent'}
+      </button>
+  
+      <button
+        className="danger"
+        onClick={cancelQueue}
+        disabled={!queue}
+      >
+        Cancel Queue
+      </button>
+    </div>
+  
+    {coinWager > (user.coin_balance ?? 0) && (
+      <p className="form-error">
+        You do not have enough coins for this wager.
+      </p>
+    )}
+  </div>
 
 function Stat({ label, value }) {
   return <div className="stat"><span>{label}</span><strong>{value}</strong></div>
