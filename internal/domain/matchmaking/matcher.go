@@ -1,14 +1,12 @@
-// Package matchmaking pairs waiting matchmaking_queue entries into 4-player
-// tournaments.
 package matchmaking
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"sort"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "gaming_platform/internal/db/gen"
@@ -17,10 +15,8 @@ import (
 )
 
 const (
-	platformFeeRate = 0.10
-	// searchWindow caps how many oldest waiting entries in a bucket are
-	// considered when looking for a mutually elo-compatible group of 4.
-	searchWindow = 12
+	searchWindow        = 12
+	tournamentBonusCoins int64 = 100
 )
 
 type Matcher struct {
@@ -31,17 +27,24 @@ func New(pool *pgxpool.Pool) *Matcher {
 	return &Matcher{pool: pool}
 }
 
-// Run polls for matchable groups every interval until ctx is cancelled.
-func (m *Matcher) Run(ctx context.Context, interval time.Duration) {
+func (m *Matcher) Run(
+	ctx context.Context,
+	interval time.Duration,
+) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+
 		case <-ticker.C:
 			if err := m.tick(ctx); err != nil {
-				log.Printf("matchmaking: tick error: %v", err)
+				log.Printf(
+					"matchmaking: tick error: %v",
+					err,
+				)
 			}
 		}
 	}
@@ -49,15 +52,30 @@ func (m *Matcher) Run(ctx context.Context, interval time.Duration) {
 
 func (m *Matcher) tick(ctx context.Context) error {
 	q := db.New(m.pool)
+
 	buckets, err := q.ListDistinctWaitingBuckets(ctx)
 	if err != nil {
 		return err
 	}
-	for _, b := range buckets {
-		if err := m.matchBucket(ctx, b.GameType, b.EntryFee); err != nil {
-			log.Printf("matchmaking: bucket %s error: %v", b.GameType, err)
+
+	for _, bucket := range buckets {
+		err := m.matchBucket(
+			ctx,
+			bucket.GameType,
+			bucket.GameMode,
+			bucket.CoinWager,
+		)
+		if err != nil {
+			log.Printf(
+				"matchmaking: bucket %s/%s/%d error: %v",
+				bucket.GameType,
+				bucket.GameMode,
+				bucket.CoinWager,
+				err,
+			)
 		}
 	}
+
 	return nil
 }
 
@@ -66,11 +84,17 @@ type candidate struct {
 	Elo   int
 }
 
-// matchBucket looks for one mutually-compatible group of 4 within a single
-// (game_type, entry_fee) bucket and, if found, creates the tournament and
-// its bracket. It only ever forms at most one tournament per tick per
-// bucket; the next tick will pick up any remaining waiting players.
-func (m *Matcher) matchBucket(ctx context.Context, gameType string, entryFee pgtype.Numeric) error {
+func (m *Matcher) matchBucket(
+	ctx context.Context,
+	gameType string,
+	gameMode string,
+	coinWager int64,
+) error {
+	requiredPlayers, err := playersRequired(gameMode)
+	if err != nil {
+		return err
+	}
+
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -79,150 +103,334 @@ func (m *Matcher) matchBucket(ctx context.Context, gameType string, entryFee pgt
 
 	q := db.New(m.pool).WithTx(tx)
 
-	entries, err := q.ListWaitingQueueEntries(ctx, db.ListWaitingQueueEntriesParams{
-		GameType: gameType,
-		EntryFee: entryFee,
-	})
+	entries, err := q.ListWaitingQueueEntries(
+		ctx,
+		db.ListWaitingQueueEntriesParams{
+			GameType:  gameType,
+			GameMode:  gameMode,
+			CoinWager: coinWager,
+		},
+	)
 	if err != nil {
 		return err
 	}
-	if len(entries) < 4 {
+
+	if len(entries) < requiredPlayers {
 		return nil
 	}
 
-	candidates := make([]candidate, 0, len(entries))
-	for _, e := range entries {
-		user, err := q.GetUserByID(ctx, e.UserID)
+	candidates := make(
+		[]candidate,
+		0,
+		len(entries),
+	)
+
+	for _, entry := range entries {
+		user, err := q.GetUserByID(
+			ctx,
+			entry.UserID,
+		)
 		if err != nil {
 			return err
 		}
-		candidates = append(candidates, candidate{Queue: e, Elo: dbutil.PGInt4ToInt(user.CurrentElo)})
+
+		if user.CoinBalance < coinWager {
+			continue
+		}
+
+		candidates = append(
+			candidates,
+			candidate{
+				Queue: entry,
+				Elo: dbutil.PGInt4ToInt(
+					user.CurrentElo,
+				),
+			},
+		)
 	}
 
-	group, ok := findGroup(candidates)
-	if !ok {
+	group, found := findCompatibleGroup(
+		candidates,
+		requiredPlayers,
+	)
+	if !found {
 		return nil
 	}
 
-	// Seed 1 = highest elo, seed 4 = lowest.
-	sort.Slice(group[:], func(i, j int) bool { return group[i].Elo > group[j].Elo })
-
-	entryFeeFloat := dbutil.NumericToFloat64(entryFee)
-	totalPool := entryFeeFloat * 4
-	platformFee := totalPool * platformFeeRate
-	grandPrize := totalPool - platformFee
-
-	t, err := q.CreateTournament(ctx, db.CreateTournamentParams{
-		GameType:    gameType,
-		Status:      "waiting",
-		EntryFee:    dbutil.Float64ToNumeric(entryFeeFloat),
-		TotalPool:   dbutil.Float64ToNumeric(totalPool),
-		PlatformFee: dbutil.Float64ToNumeric(platformFee),
-		GrandPrize:  dbutil.Float64ToNumeric(grandPrize),
+	sort.Slice(group, func(i, j int) bool {
+		return group[i].Elo > group[j].Elo
 	})
+
+	totalCoinPool :=
+		coinWager * int64(requiredPlayers)
+
+	bonusCoins := int64(0)
+	if gameMode == "tournament" {
+		bonusCoins = tournamentBonusCoins
+	}
+
+	winnerCoinPrize :=
+		totalCoinPool + bonusCoins
+
+	createdTournament, err := q.CreateTournament(
+		ctx,
+		db.CreateTournamentParams{
+			GameType:        gameType,
+			GameMode:        gameMode,
+			Status:          "waiting",
+			CoinWager:       coinWager,
+			TotalCoinPool:   totalCoinPool,
+			WinnerCoinPrize: winnerCoinPrize,
+			BonusCoins:      bonusCoins,
+		},
+	)
 	if err != nil {
 		return err
 	}
 
-	seeded := make([]tournament.SeededPlayer, 4)
-	for i, c := range group {
-		seed := i + 1
-		if _, err := q.CreateTournamentPlayer(ctx, db.CreateTournamentPlayerParams{
-			TournamentID: t.TournamentID,
-			UserID:       c.Queue.UserID,
-			SeedNumber:   dbutil.IntToPGInt4(seed),
-		}); err != nil {
+	seededPlayers := make(
+		[]tournament.SeededPlayer,
+		requiredPlayers,
+	)
+
+	for index, player := range group {
+		seed := index + 1
+
+		_, err := q.CreateTournamentPlayer(
+			ctx,
+			db.CreateTournamentPlayerParams{
+				TournamentID:
+					createdTournament.TournamentID,
+				UserID: player.Queue.UserID,
+				SeedNumber:
+					dbutil.IntToPGInt4(seed),
+			},
+		)
+		if err != nil {
 			return err
 		}
-		seeded[i] = tournament.SeededPlayer{UserID: c.Queue.UserID, Seed: seed}
 
-		if err := q.MarkQueueEntryMatched(ctx, c.Queue.QueueID); err != nil {
+		seededPlayers[index] =
+			tournament.SeededPlayer{
+				UserID: player.Queue.UserID,
+				Seed:   seed,
+			}
+
+		err = q.MarkQueueEntryMatched(
+			ctx,
+			player.Queue.QueueID,
+		)
+		if err != nil {
 			return err
 		}
 	}
 
-	pairings, err := tournament.Semifinals(seeded)
+	if gameMode == "one_vs_one" {
+		err = m.createOneVsOneMatch(
+			ctx,
+			q,
+			createdTournament.TournamentID,
+			seededPlayers,
+		)
+		if err != nil {
+			return err
+		}
+	} else {
+		err = m.createTournamentSemifinals(
+			ctx,
+			q,
+			createdTournament.TournamentID,
+			seededPlayers,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = q.StartTournament(
+		ctx,
+		createdTournament.TournamentID,
+	)
 	if err != nil {
-		return err
-	}
-	for _, p := range pairings {
-		if _, err := q.CreateMatch(ctx, db.CreateMatchParams{
-			TournamentID: t.TournamentID,
-			Round:        p.Round,
-			MatchNumber:  dbutil.IntToPGInt4(p.MatchNumber),
-			Player1ID:    p.Player1ID,
-			Player2ID:    p.Player2ID,
-		}); err != nil {
-			return err
-		}
-	}
-
-	if _, err := q.StartTournament(ctx, t.TournamentID); err != nil {
 		return err
 	}
 
 	return tx.Commit(ctx)
 }
 
-func withinRange(c candidate, otherElo int) bool {
-	if c.Queue.MinElo.Valid && otherElo < int(c.Queue.MinElo.Int32) {
+func playersRequired(gameMode string) (int, error) {
+	switch gameMode {
+	case "one_vs_one":
+		return 2, nil
+	case "tournament":
+		return 4, nil
+	default:
+		return 0, fmt.Errorf(
+			"unsupported game mode: %s",
+			gameMode,
+		)
+	}
+}
+
+func (m *Matcher) createOneVsOneMatch(
+	ctx context.Context,
+	q *db.Queries,
+	tournamentID int64,
+	players []tournament.SeededPlayer,
+) error {
+	if len(players) != 2 {
+		return fmt.Errorf(
+			"one_vs_one requires exactly 2 players",
+		)
+	}
+
+	_, err := q.CreateMatch(
+		ctx,
+		db.CreateMatchParams{
+			TournamentID: tournamentID,
+			Round:        "final",
+			MatchNumber:  dbutil.IntToPGInt4(1),
+			Player1ID:    players[0].UserID,
+			Player2ID:    players[1].UserID,
+		},
+	)
+
+	return err
+}
+
+func (m *Matcher) createTournamentSemifinals(
+	ctx context.Context,
+	q *db.Queries,
+	tournamentID int64,
+	players []tournament.SeededPlayer,
+) error {
+	pairings, err := tournament.Semifinals(players)
+	if err != nil {
+		return err
+	}
+
+	for _, pairing := range pairings {
+		_, err := q.CreateMatch(
+			ctx,
+			db.CreateMatchParams{
+				TournamentID: tournamentID,
+				Round:        pairing.Round,
+				MatchNumber:
+					dbutil.IntToPGInt4(
+						pairing.MatchNumber,
+					),
+				Player1ID: pairing.Player1ID,
+				Player2ID: pairing.Player2ID,
+			},
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func withinRange(
+	player candidate,
+	otherElo int,
+) bool {
+	if player.Queue.MinElo.Valid &&
+		otherElo < int(player.Queue.MinElo.Int32) {
 		return false
 	}
-	if c.Queue.MaxElo.Valid && otherElo > int(c.Queue.MaxElo.Int32) {
+
+	if player.Queue.MaxElo.Valid &&
+		otherElo > int(player.Queue.MaxElo.Int32) {
 		return false
 	}
+
 	return true
 }
 
-func mutuallyCompatible(group []candidate) bool {
-	for _, a := range group {
-		for _, b := range group {
-			if a.Queue.QueueID == b.Queue.QueueID {
+func mutuallyCompatible(
+	group []candidate,
+) bool {
+	for _, first := range group {
+		for _, second := range group {
+			if first.Queue.QueueID ==
+				second.Queue.QueueID {
 				continue
 			}
-			if !withinRange(a, b.Elo) {
+
+			if !withinRange(
+				first,
+				second.Elo,
+			) {
 				return false
 			}
 		}
 	}
+
 	return true
 }
 
-// findGroup searches combinations of 4 (oldest-first, capped at
-// searchWindow candidates) for a mutually elo-compatible group.
-func findGroup(candidates []candidate) ([4]candidate, bool) {
-	var result [4]candidate
-
-	n := len(candidates)
-	if n > searchWindow {
-		n = searchWindow
+func findCompatibleGroup(
+	candidates []candidate,
+	groupSize int,
+) ([]candidate, bool) {
+	if len(candidates) < groupSize {
+		return nil, false
 	}
-	pool := candidates[:n]
 
-	var combo [4]int
+	limit := len(candidates)
+	if limit > searchWindow {
+		limit = searchWindow
+	}
+
+	pool := candidates[:limit]
+	indices := make([]int, groupSize)
+
+	var result []candidate
 	found := false
 
-	var choose func(start, depth int)
-	choose = func(start, depth int) {
+	var choose func(start int, depth int)
+
+	choose = func(start int, depth int) {
 		if found {
 			return
 		}
-		if depth == 4 {
-			group := [4]candidate{pool[combo[0]], pool[combo[1]], pool[combo[2]], pool[combo[3]]}
-			if mutuallyCompatible(group[:]) {
+
+		if depth == groupSize {
+			group := make(
+				[]candidate,
+				groupSize,
+			)
+
+			for index, poolIndex :=
+				range indices {
+				group[index] =
+					pool[poolIndex]
+			}
+
+			if mutuallyCompatible(group) {
 				result = group
 				found = true
 			}
+
 			return
 		}
-		for i := start; i < len(pool); i++ {
-			combo[depth] = i
-			choose(i+1, depth+1)
+
+		remainingNeeded :=
+			groupSize - depth
+
+		for index := start;
+			index <= len(pool)-remainingNeeded;
+			index++ {
+			indices[depth] = index
+			choose(index+1, depth+1)
+
 			if found {
 				return
 			}
 		}
 	}
+
 	choose(0, 0)
 
 	return result, found
