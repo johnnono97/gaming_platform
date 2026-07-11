@@ -129,16 +129,17 @@ func toMatchResponse(m db.Match) matchResponse {
 }
 
 type tournamentResponse struct {
-	TournamentID int64                      `json:"tournament_id"`
-	GameType     string                     `json:"game_type"`
-	Status       string                     `json:"status"`
-	EntryFee     float64                    `json:"entry_fee"`
-	TotalPool    float64                    `json:"total_pool"`
-	PlatformFee  float64                    `json:"platform_fee"`
-	GrandPrize   float64                    `json:"grand_prize"`
-	WinnerUserID *int64                     `json:"winner_user_id,omitempty"`
-	Players      []tournamentPlayerResponse `json:"players"`
-	Matches      []matchResponse            `json:"matches"`
+	TournamentID    int64                      `json:"tournament_id"`
+	GameType        string                     `json:"game_type"`
+	GameMode        string                     `json:"game_mode"`
+	Status          string                     `json:"status"`
+	CoinWager       int64                      `json:"coin_wager"`
+	TotalCoinPool   int64                      `json:"total_coin_pool"`
+	WinnerCoinPrize int64                      `json:"winner_coin_prize"`
+	BonusCoins      int64                      `json:"bonus_coins"`
+	WinnerUserID    *int64                     `json:"winner_user_id,omitempty"`
+	Players         []tournamentPlayerResponse `json:"players"`
+	Matches         []matchResponse            `json:"matches"`
 }
 
 func toTournamentResponse(
@@ -155,6 +156,8 @@ func toTournamentResponse(
 		TotalCoinPool:   t.TotalCoinPool,
 		WinnerCoinPrize: t.WinnerCoinPrize,
 		BonusCoins:      t.BonusCoins,
+		Players:         make([]tournamentPlayerResponse, 0, len(players)),
+		Matches:         make([]matchResponse, 0, len(matches)),
 	}
 
 	if t.WinnerUserID.Valid {
@@ -177,7 +180,6 @@ func toTournamentResponse(
 	}
 
 	return resp
-}turn resp
 }
 
 type createFraudReportRequest struct {
