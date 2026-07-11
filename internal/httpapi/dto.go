@@ -31,7 +31,9 @@ type userResponse struct {
 	TotalWins      int       `json:"total_wins"`
 	TotalLosses    int       `json:"total_losses"`
 	NumGames       int       `json:"num_games"`
-	AccountBalance float64   `json:"account_balance"`
+	CoinBalance    int64     `json:"coin_balance"`
+	SelectedAvatar string    `json:"selected_avatar"`
+	SelectedBadge  string    `json:"selected_badge,omitempty"`
 	AccountStatus  string    `json:"account_status"`
 	CreatedAt      time.Time `json:"created_at"`
 }
@@ -45,7 +47,9 @@ func toUserResponse(u db.User) userResponse {
 		TotalWins:      dbutil.PGInt4ToInt(u.TotalWins),
 		TotalLosses:    dbutil.PGInt4ToInt(u.TotalLosses),
 		NumGames:       dbutil.PGInt4ToInt(u.NumGames),
-		AccountBalance: dbutil.NumericToFloat64(u.AccountBalance),
+		CoinBalance:    u.CoinBalance,
+		SelectedAvatar: u.SelectedAvatar,
+		SelectedBadge:  dbutil.PGTextToString(u.SelectedBadge),
 		AccountStatus:  dbutil.PGTextToString(u.AccountStatus),
 		CreatedAt:      u.CreatedAt.Time,
 	}
@@ -53,24 +57,27 @@ func toUserResponse(u db.User) userResponse {
 
 type joinQueueRequest struct {
 	GameType string `json:"game_type"`
-	EntryFee float64 `json:"entry_fee"`
-	MinElo   *int    `json:"min_elo"`
-	MaxElo   *int    `json:"max_elo"`
+	GameMode string `json:"game_mode"`
+	CoinWager int64 `json:"coin_wager"`
+	MinElo   *int   `json:"min_elo"`
+	MaxElo   *int   `json:"max_elo"`
 }
 
 type queueResponse struct {
-	QueueID  int64   `json:"queue_id"`
-	GameType string  `json:"game_type"`
-	EntryFee float64 `json:"entry_fee"`
-	Status   string  `json:"status"`
+	QueueID   int64  `json:"queue_id"`
+	GameType  string `json:"game_type"`
+	GameMode  string `json:"game_mode"`
+	CoinWager int64  `json:"coin_wager"`
+	Status    string `json:"status"`
 }
 
 func toQueueResponse(q db.MatchmakingQueue) queueResponse {
 	return queueResponse{
-		QueueID:  q.QueueID,
-		GameType: q.GameType,
-		EntryFee: dbutil.NumericToFloat64(q.EntryFee),
-		Status:   dbutil.PGTextToString(q.Status),
+		QueueID:   q.QueueID,
+		GameType:  q.GameType,
+		GameMode:  q.GameMode,
+		CoinWager: q.CoinWager,
+		Status:    dbutil.PGTextToString(q.Status),
 	}
 }
 
