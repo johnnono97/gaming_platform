@@ -1,8 +1,29 @@
 -- name: CreateUser :one
-INSERT INTO users (username, email, password, current_elo, total_wins, total_losses, num_games, account_balance, account_status)
-VALUES ($1, $2, $3, 1200, 0, 0, 0, 0, 'active')
+INSERT INTO users (
+    username,
+    email,
+    password,
+    current_elo,
+    total_wins,
+    total_losses,
+    num_games,
+    account_status,
+    coin_balance,
+    selected_avatar
+)
+VALUES (
+    $1,
+    $2,
+    $3,
+    1200,
+    0,
+    0,
+    0,
+    'active',
+    1000,
+    'rook'
+)
 RETURNING *;
-
 -- name: GetUserByID :one
 SELECT * FROM users WHERE user_id = $1;
 
