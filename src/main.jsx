@@ -13,6 +13,32 @@ import { api } from './api.js'
 import MatchRoom from './Chess.jsx'
 import './styles.css'
 
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL || '/api'
+
+function api(path, { token, method = 'GET', body } = {}) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+  return fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  }).then(async res => {
+    const text = await res.text()
+    let data = null
+
+    if (text) {
+      try {
+        data = JSON.parse(text)
+      } catch {
+        data = { message: text }
+      }
+    }
+    if (!res.ok) throw new Error(data?.error || data?.message || `${res.status} ${res.statusText}`)
+    return data
+  })
+}
+
 function App() {
   const [token, setToken] = useState(
     localStorage.getItem('gp_token') || ''
@@ -337,8 +363,13 @@ function Dashboard({
         method: 'POST',
         body: {
           game_type: 'chess',
+<<<<<<< HEAD
           game_mode: gameMode,
           coin_wager: Number(coinWager),
+=======
+          game_mode: 'one_vs_one',
+          coin_wager: 50,
+>>>>>>> da47c93 (Revised a little bit)
           min_elo: 800,
           max_elo: 2000
         }
@@ -451,6 +482,7 @@ function Dashboard({
         </div>
 
         <div className="stats">
+<<<<<<< HEAD
           <Stat
             label="Elo"
             value={user.current_elo}
@@ -472,6 +504,32 @@ function Dashboard({
           />
         </div>
 
+=======
+          <Stat label="Elo" value={user.current_elo}/>
+          <Stat label="Record" value={record}/>
+          <Stat label="Coins" value={user.coin_balance}/>
+          <Stat label="Status" value={user.account_status}/>
+        </div>
+        <button onClick={refreshMe}>Refresh Profile</button>
+      </div>
+
+      <div className="card">
+        <h2><Users/> Matchmaking</h2>
+        <p>
+          Join a 1v1 bullet chess queue and wager 50 virtual coins.
+        </p>
+                  {queue ? (
+            <div className="post">
+              <b>Searching for players...</b>
+              <span>
+                Game: {queue.game_type} · Mode: {queue.game_mode} · Wager: {queue.coin_wager} coins
+              </span>
+              <p>Status: {queue.status}</p>
+            </div>
+          ) : (
+            <p className="muted">Not currently queued.</p>
+          )}
+>>>>>>> da47c93 (Revised a little bit)
         <div className="row">
           <button onClick={refreshMe}>
             Refresh Profile
@@ -820,6 +878,7 @@ function Dashboard({
       </div>
 
       <div className="card wide">
+<<<<<<< HEAD
         <h2>
           <ShieldAlert />
           Notes
@@ -830,6 +889,11 @@ function Dashboard({
           coin wager, and enter matchmaking. Once matched,
           the live chess board will appear and connect
           through WebSockets.
+=======
+        <h2><ShieldAlert/> Notes</h2>
+        <p>
+          Matchmaking currently supports virtual-coin games. Live chess gameplay and match status will appear here once a match is created.
+>>>>>>> da47c93 (Revised a little bit)
         </p>
       </div>
     </section>
