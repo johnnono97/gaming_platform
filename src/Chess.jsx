@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import React, { useEffect, useRef, useState } from 'react'
 import { Flag, Wifi, WifiOff } from 'lucide-react'
 import { api } from './api.js'
@@ -290,3 +291,309 @@ function PlayerBar({ label, uid, seconds, active }) {
     </div>
   )
 }
+=======
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+
+function createWebSocketURL(matchID, token) {
+  const configuredAPI =
+    import.meta.env.VITE_API_BASE_URL || '/api'
+
+  const apiURL = new URL(configuredAPI, window.location.origin)
+
+  apiURL.protocol = apiURL.protocol === 'https:' ? 'wss:' : 'ws:'
+  apiURL.pathname = `${apiURL.pathname.replace(/\/$/, '')}/matches/${matchID}/ws`
+  apiURL.search = `?token=${encodeURIComponent(token)}`
+
+  return apiURL.toString()
+}
+
+export default function Chess({
+  matchID: initialMatchID = '',
+  token,
+  onMessage = () => {}
+}) {
+  const socketRef = useRef(null)
+
+  const [matchID, setMatchID] = useState(String(initialMatchID))
+  const [status, setStatus] = useState('disconnected')
+  const [from, setFrom] = useState('e2')
+  const [to, setTo] = useState('e4')
+  const [promotion, setPromotion] = useState('')
+  const [messages, setMessages] = useState([])
+
+  const connected = status === 'connected'
+
+  const statusLabel = useMemo(() => {
+    switch (status) {
+      case 'connecting':
+        return 'Connecting...'
+      case 'connected':
+        return 'Connected'
+      case 'error':
+        return 'Connection error'
+      default:
+        return 'Disconnected'
+    }
+  }, [status])
+
+  function addMessage(direction, data) {
+    setMessages(previous => [
+      {
+        id: crypto.randomUUID(),
+        direction,
+        data,
+        time: new Date().toLocaleTimeString()
+      },
+      ...previous
+    ])
+  }
+
+  function connect() {
+    const cleanedMatchID = matchID.trim()
+
+    if (!cleanedMatchID) {
+      onMessage('Enter a match ID.')
+      return
+    }
+
+    if (!token) {
+      onMessage('You must be logged in before connecting.')
+      return
+    }
+
+    if (socketRef.current) {
+      socketRef.current.close()
+    }
+
+    const url = createWebSocketURL(cleanedMatchID, token)
+    const socket = new WebSocket(url)
+
+    socketRef.current = socket
+    setStatus('connecting')
+
+    socket.onopen = () => {
+      setStatus('connected')
+      addMessage('system', {
+        type: 'connection',
+        message: `Connected to match ${cleanedMatchID}`
+      })
+      onMessage('Connected to the match WebSocket.')
+    }
+
+    socket.onmessage = event => {
+      let data
+
+      try {
+        data = JSON.parse(event.data)
+      } catch {
+        data = event.data
+      }
+
+      addMessage('received', data)
+
+      if (data?.type === 'error') {
+        onMessage(data.error || 'The server returned an error.')
+      }
+    }
+
+    socket.onerror = () => {
+      setStatus('error')
+      onMessage('WebSocket connection error.')
+    }
+
+    socket.onclose = event => {
+      setStatus('disconnected')
+      socketRef.current = null
+
+      addMessage('system', {
+        type: 'connection_closed',
+        code: event.code,
+        reason: event.reason || 'Connection closed'
+      })
+    }
+  }
+
+  function disconnect() {
+    socketRef.current?.close()
+  }
+
+  function send(data) {
+    const socket = socketRef.current
+
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      onMessage('Connect to a match first.')
+      return
+    }
+
+    socket.send(JSON.stringify(data))
+    addMessage('sent', data)
+  }
+
+  function sendMove(event) {
+    event.preventDefault()
+
+    const cleanedFrom = from.trim().toLowerCase()
+    const cleanedTo = to.trim().toLowerCase()
+
+    if (!/^[a-h][1-8]$/.test(cleanedFrom)) {
+      onMessage('The starting square must look like e2.')
+      return
+    }
+
+    if (!/^[a-h][1-8]$/.test(cleanedTo)) {
+      onMessage('The destination square must look like e4.')
+      return
+    }
+
+    send({
+      type: 'move',
+      from: cleanedFrom,
+      to: cleanedTo,
+      promotion: promotion || ''
+    })
+  }
+
+  function resign() {
+    const confirmed = window.confirm(
+      'Are you sure you want to resign this match?'
+    )
+
+    if (confirmed) {
+      send({ type: 'resign' })
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      socketRef.current?.close()
+    }
+  }, [])
+
+  useEffect(() => {
+    setMatchID(String(initialMatchID || ''))
+  }, [initialMatchID])
+
+  return (
+    <section className="card wide">
+      <h2>Live Chess WebSocket</h2>
+
+      <p>
+        Connect to an existing match, submit chess moves, receive live server
+        updates, or resign.
+      </p>
+
+      <div className="lookup">
+        <input
+          type="number"
+          min="1"
+          placeholder="Match ID"
+          value={matchID}
+          onChange={event => setMatchID(event.target.value)}
+          disabled={connected}
+        />
+
+        {!connected ? (
+          <button
+            type="button"
+            onClick={connect}
+            disabled={status === 'connecting'}
+          >
+            {status === 'connecting' ? 'Connecting...' : 'Connect'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="danger"
+            onClick={disconnect}
+          >
+            Disconnect
+          </button>
+        )}
+      </div>
+
+      <p>
+        Status: <strong>{statusLabel}</strong>
+      </p>
+
+      <form onSubmit={sendMove}>
+        <div className="row">
+          <label>
+            From
+            <input
+              value={from}
+              maxLength={2}
+              placeholder="e2"
+              onChange={event => setFrom(event.target.value)}
+            />
+          </label>
+
+          <label>
+            To
+            <input
+              value={to}
+              maxLength={2}
+              placeholder="e4"
+              onChange={event => setTo(event.target.value)}
+            />
+          </label>
+
+          <label>
+            Promotion
+            <select
+              value={promotion}
+              onChange={event => setPromotion(event.target.value)}
+            >
+              <option value="">None</option>
+              <option value="q">Queen</option>
+              <option value="r">Rook</option>
+              <option value="b">Bishop</option>
+              <option value="n">Knight</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="row">
+          <button type="submit" disabled={!connected}>
+            Send Move
+          </button>
+
+          <button
+            type="button"
+            className="danger"
+            disabled={!connected}
+            onClick={resign}
+          >
+            Resign
+          </button>
+
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setMessages([])}
+          >
+            Clear Messages
+          </button>
+        </div>
+      </form>
+
+      <h3>WebSocket Messages</h3>
+
+      {messages.length === 0 ? (
+        <p className="muted">No WebSocket messages yet.</p>
+      ) : (
+        <div>
+          {messages.map(message => (
+            <article className="post" key={message.id}>
+              <b>
+                {message.direction.toUpperCase()} · {message.time}
+              </b>
+
+              <pre>{JSON.stringify(message.data, null, 2)}</pre>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+>>>>>>> bec08ea (Everything)

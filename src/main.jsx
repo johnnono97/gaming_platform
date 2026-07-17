@@ -12,6 +12,7 @@ import {
 import { api } from './api.js'
 import MatchRoom from './Chess.jsx'
 import './styles.css'
+import Chess from './Chess.jsx'
 
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL || '/api'
